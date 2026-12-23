@@ -807,7 +807,7 @@ $('restore-file').onchange = async e => {
       if (doc.img) { doc.img = await put(doc.img); if (!doc.img) continue; if (doc.orig) doc.orig = await put(doc.orig); }
       await col.doc(id).set(doc); added++;
     }
-    toast(added ? `${added} items restored` : 'Everything in that backup is already here');
+    toast(added ? `${added} ${added === 1 ? 'item' : 'items'} restored` : 'Everything in that backup is already here');
   } catch (e) { toast(e?.bad || /zip/.test(e?.message) ? 'That isn’t a closet backup file.' : `${added} items restored, then it stopped. ${why(e)}`); } finally { b.disabled = false; b.textContent = 'Restore a backup'; }
 };
 

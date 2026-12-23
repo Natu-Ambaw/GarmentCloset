@@ -1,10 +1,10 @@
 /* Storage for the standalone site.
    Everything is saved on the device first (IndexedDB), so the closet works offline.
-   With iCloud set up in config.js, changes are also copied to the signed-in person's private iCloud database.
+   With a Supabase project set up in config.js, people can sign in, and their changes are copied to their account.
    Each person has a database of their own on the device, so two people sharing a computer stay separate.
    If the same item is changed on two devices, the change that syncs last wins. */
 {
-const CFG = window.CLOSET_CONFIG || {}, cloudOn = !!(CFG.container && CFG.token), ZONE = 'Closet';
+const CFG = window.CLOSET_CONFIG || {}, cloudOn = !!(CFG.url && CFG.key);
 const who = () => { try { return localStorage.getItem('closet-user'); } catch { return null; } };
 const setWho = u => u ? localStorage.setItem('closet-user', u) : localStorage.removeItem('closet-user');
 const wrap = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -66,144 +66,168 @@ const downloads = {
 };
 window.closetSite = {
   url: id => urls.get(id) || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==',
-  async blob(id) { await ready; const b = photos.get(id)?.blob; if (!b) throw new Error('This photo hasn’t arrived from iCloud yet'); return b; },
+  async blob(id) { await ready; const b = photos.get(id)?.blob; if (!b) throw new Error('This photo hasn’t arrived on this device yet'); return b; },
 };
 window.claude = { use: async name => ({ db: { collection }, user: { id: async () => 'me' }, assets, downloads })[name] ?? null };
 
-/* ---------- iCloud ---------- */
+/* ---------- Account and syncing ---------- */
 const $ = id => document.getElementById(id);
-let box = null, state = cloudOn ? (user ? 'connecting' : 'signedout') : 'device', timer = 0, busy = false, again = false, lastError = '';
+let sb = null, live = false, state = cloudOn ? (user ? 'connecting' : 'signedout') : 'device', mode = 'in', email = '', timer = 0, busy = false, again = false, lastError = '', leaving = false;
 const waiting = () => [...docs.values(), ...photos.values()].filter(x => x.dirty).length;
+const changes = n => `${n} ${n === 1 ? 'change is' : 'changes are'}`;
 function status(s) {
   if (s) state = s;
-  const n = waiting();
-  const t = { device: ['On this device', 'Your closet is saved in this browser only. iCloud isn’t set up for this site yet, so make a backup now and then. On an iPhone, saving it to Files lets you keep it in iCloud Drive.'],
-    connecting: ['Connecting', 'Connecting to iCloud…'], signedout: ['Sign in', 'Sign in with your Apple Account to keep your closet in your own iCloud and see it on your other devices.'],
-    expired: ['Sign in again', `Apple signed you out. Your closet still works here${n ? `, and ${n} changes are waiting to sync` : ''}. Sign in again to sync.`],
-    syncing: ['Syncing', 'Syncing with iCloud…'], synced: ['iCloud', 'Everything is saved in your iCloud.'],
-    offline: ['Offline', `You’re offline. ${n ? n + ' changes are' : 'New changes are'} kept here and sync when you’re back.`],
-    full: ['iCloud full', 'Your iCloud storage is full, so new changes are only on this device. Free up space in iCloud, then press Sync now.'],
-    error: ['Not synced', `iCloud isn’t responding, so changes are only on this device for now.${lastError ? ` (${lastError})` : ''}`] }[state];
+  const n = waiting(), as = email ? `Signed in as ${email}. ` : '';
+  const t = { device: ['On this device', 'Your closet is saved in this browser only. Login isn’t set up for this site yet, so make a backup now and then.'],
+    connecting: ['Connecting', 'Connecting to your account…'], signedout: ['Sign in', 'Sign in to keep your closet in your account and see it on your other devices.'],
+    expired: ['Sign in again', `You’ve been signed out. Your closet still works here${n ? `, and ${changes(n)} waiting to sync` : ''}. Sign in again to sync.`],
+    syncing: ['Syncing', as + 'Syncing…'], synced: ['Synced', as + 'Everything is saved to your account.'],
+    offline: ['Offline', as + (n ? `You’re offline. ${changes(n)} kept here and will sync when you’re back.` : 'You’re offline. New changes are kept here and will sync when you’re back.')],
+    full: ['Storage full', as + 'The storage for this site is full, so new changes are only on this device.'],
+    error: ['Not synced', as + `Your account can’t be reached, so new changes are only on this device for now.${lastError ? ` (${lastError})` : ''}`],
+    recovery: ['New password', 'Choose a new password for your account.'] }[state];
   $('account').textContent = t[0]; $('account-text').textContent = t[1];
-  $('sync-now').hidden = !user || !['synced', 'error', 'offline', 'full'].includes(state);
+  const signed = ['syncing', 'synced', 'offline', 'full', 'error', 'connecting'].includes(state) && !!user;
+  $('login').hidden = !['signedout', 'expired', 'recovery'].includes(state); $('sync-now').hidden = !signed || ['syncing', 'connecting'].includes(state); $('sign-out').hidden = !signed;
+  drawLogin();
 }
-const codeOf = e => e?.ckErrorCode || e?.serverErrorCode || e?._ckErrorCode || e?._serverErrorCode || '';
+function drawLogin() {
+  const m = state === 'recovery' ? 'new' : mode, pw = $('login-pass');
+  $('login-mail').parentElement.hidden = m === 'new'; pw.parentElement.hidden = m === 'reset'; pw.autocomplete = m === 'in' ? 'current-password' : 'new-password'; $('pass-hint').hidden = !['up', 'new'].includes(m);
+  $('login-go').textContent = { in: 'Sign in', up: 'Create account', reset: 'Email me a reset link', new: 'Save password' }[m];
+  $('login-swap').hidden = $('login-reset').hidden = m === 'new'; $('login-swap').textContent = m === 'in' ? 'Create an account' : 'I have an account'; $('login-reset').hidden ||= m === 'reset';
+}
+const setMode = m => { mode = m; say(''); drawLogin(); };
+const say = t => { $('login-msg').textContent = t; $('login-msg').hidden = !t; };
+$('login-swap').onclick = () => setMode(mode === 'in' ? 'up' : 'in'); $('login-reset').onclick = () => setMode('reset');
+const human = e => ({ invalid_credentials: 'That email and password don’t match an account.', email_not_confirmed: 'Open the confirmation link in your email first, then sign in.', user_already_exists: 'There’s already an account with that email. Sign in instead.',
+  weak_password: 'Choose a longer or less common password.', signup_disabled: 'New accounts are turned off for this site.', email_address_not_authorized: 'This site can’t send email yet. Ask the person who runs it to reset your password.', email_address_invalid: 'That email address doesn’t look right.',
+  over_email_send_rate_limit: 'Too many emails were sent. Try again in an hour.', over_request_rate_limit: 'Too many tries. Wait a few minutes and try again.', same_password: 'That’s already your password. Choose a different one.' })[e?.code] || (navigator.onLine ? e?.name === 'AuthRetryableFetchError' ? 'Your account can’t be reached right now. Try again in a minute.' : e?.message || 'That didn’t work. Try again.' : 'You’re offline. Connect to the internet first.');
+$('login').onsubmit = async ev => {
+  ev.preventDefault(); if (!sb) return say('Still connecting. Try again in a moment.');
+  const m = state === 'recovery' ? 'new' : mode, mail = $('login-mail').value.trim(), pass = $('login-pass').value;
+  if (m !== 'new' && !/.+@.+/.test(mail)) return say('Enter your email address.');
+  if (m !== 'reset' && !pass) return say('Enter your password.');
+  if (['up', 'new'].includes(m) && pass.length < 8) return say('Use at least 8 characters.');
+  $('login-go').disabled = true; say('');
+  const home = location.origin + location.pathname;
+  try {
+    const { data, error } = await (m === 'in' ? sb.auth.signInWithPassword({ email: mail, password: pass }) : m === 'up' ? sb.auth.signUp({ email: mail, password: pass, options: { emailRedirectTo: home } })
+      : m === 'reset' ? sb.auth.resetPasswordForEmail(mail, { redirectTo: home }) : sb.auth.updateUser({ password: pass }));
+    if (error) throw error;
+    $('login-pass').value = '';
+    if (m === 'reset') say('If that email has an account, a reset link is on its way.');
+    else if (m === 'up' && !data.session) { setMode('in'); say('Almost done. Open the link in the email we sent you, then sign in here.'); }
+    else { if (m === 'new') history.replaceState(null, '', home); await signedIn(m === 'new' ? data.user : data.session.user); }
+  } catch (e) { say(human(e)); } finally { $('login-go').disabled = false; }
+};
+
 function trouble(e) {
-  const c = codeOf(e); lastError = c || e?.message || ''; console.warn('iCloud:', e);
-  status(!navigator.onLine ? 'offline' : /AUTH|SIGN_IN|ACCESS_DENIED/.test(c) ? 'expired' : c === 'QUOTA_EXCEEDED' ? 'full' : 'error');
+  lastError = e?.message || String(e); if (/fetch|network|load failed/i.test(lastError)) lastError = ''; console.warn('Sync:', e);
+  const code = String(e?.statusCode || e?.status || e?.code || '');
+  status(!navigator.onLine ? 'offline' : /^401$|PGRST30\d/.test(code) || /jwt/i.test(lastError) ? 'expired' : /^(413|507)$|53100/.test(code) || /quota|storage.*(full|exceed)/i.test(lastError) ? 'full' : 'error');
 }
-const check = r => { if (r?.hasErrors) throw r.errors[0]; return r; };
-const soon = () => { if (!box) return; clearTimeout(timer); timer = setTimeout(sync, 1500); };
+const check = r => { if (r.error) throw r.error; return r.data; };
+const soon = () => { if (!live) return; clearTimeout(timer); timer = setTimeout(sync, 1500); };
 const part = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+const pathOf = id => `${user}/${id}`, box = () => sb.storage.from('photos'), pics = d => [d?.img, d?.orig].filter(x => typeof x === 'string' && x);
 
 async function sync() {
-  if (!box) return; if (busy) { again = true; return; }
-  busy = true; status('syncing');
-  try {
-    if (!await meta('zone')) {
-      let r = await box.saveRecordZones([ZONE]).catch(e => ({ hasErrors: true, errors: [e] }));
-      if (r.hasErrors) r = check(await box.saveRecordZones([{ zoneName: ZONE }]));
-      await put('meta', 1, 'zone');
-    }
-    await pull(); await push(); await fill(); status('synced');
-  } catch (e) { trouble(e); }
+  if (!live) return; if (busy) { again = true; return; }
+  busy = true; if (state !== 'synced' || waiting()) status('syncing');
+  try { await pull(); await push(); await fill(); status('synced'); } catch (e) { if (live) trouble(e); }
   busy = false; if (again) { again = false; soon(); }
 }
+const forget = async id => { const p = photos.get(id); if (!p || p.dirty) return; photos.delete(id); urls.delete(id); await drop('photos', id); };
 async function pull() {
-  let token = await meta('token'), more = true;
-  while (more) {
-    let r;
-    try { r = check(await box.fetchRecordZoneChanges([{ zoneID: { zoneName: ZONE }, ...(token ? { syncToken: token } : {}) }])); }
-    catch (e) { if (token && /BAD_REQUEST|TOKEN|INVALID/.test(codeOf(e))) { token = null; continue; } throw e; } // an old bookmark: start over
-    const z = r.zones[0]; if (z.errors?.length) throw z.errors[0];
-    for (const rec of z.records || []) {
-      const name = rec.recordName, id = name.slice(name.lastIndexOf('.') + 1);
-      if (name.startsWith('photo.')) {
-        const have = photos.get(id); if (have?.dirty) continue;
-        if (rec.deleted) { if (have) { photos.delete(id); urls.delete(id); await drop('photos', id); } }
-        else if (!have?.blob) { const p = { id, blob: null, want: 1 }; photos.set(id, p); await put('photos', p); }
-      } else {
-        const col = name.slice(0, name.indexOf('.')), key = col + '.' + id; if (docs.get(key)?.dirty) continue;
-        if (rec.deleted) { docs.delete(key); await drop('docs', key); }
-        else { let data; try { data = JSON.parse(rec.fields.data.value); } catch { continue; } const d = { key, col, id, data }; docs.set(key, d); await put('docs', d); }
-      }
+  let at = await meta('seq') || 0, first = true;
+  for (let more = true; more;) {
+    // The first page overlaps a little, in case two changes were saved at the same moment
+    const rows = check(await sb.from('items').select('key,data,deleted,seq').gt('seq', first ? Math.max(0, at - 20) : at).order('seq').limit(500)); first = false; more = rows.length === 500;
+    const cols = new Set();
+    for (const r of rows) {
+      at = Math.max(at, r.seq); const d = docs.get(r.key), dot = r.key.indexOf('.'), col = r.key.slice(0, dot);
+      if (d?.dirty || d?.seq === r.seq || (r.deleted && !d)) continue;
+      const kept = r.deleted ? [] : pics(r.data); for (const id of pics(d?.data)) if (!kept.includes(id)) await forget(id);
+      if (r.deleted) { docs.delete(r.key); await drop('docs', r.key); } else { const n = { key: r.key, col, id: r.key.slice(dot + 1), data: r.data, seq: r.seq }; docs.set(r.key, n); await put('docs', n); }
+      cols.add(col);
     }
-    token = z.syncToken; more = z.moreComing; await put('meta', token, 'token');
-    if (z.records?.length) fireAll();
+    await put('meta', at, 'seq'); cols.forEach(fire);
   }
-}
-async function commit(items, store, map, name, type, fields) {
-  const batch = box.newRecordsBatch({ zoneID: { zoneName: ZONE } }), live = items.filter(x => !x.gone), dead = items.filter(x => x.gone);
-  if (live.length) batch.forceReplace(live.map(x => ({ recordName: name(x), recordType: type, fields: fields(x) })));
-  if (dead.length) batch.forceDelete(dead.map(x => ({ recordName: name(x) })));
-  const r = await batch.commit(), bad = new Map((r.errors || []).map(e => [e.recordName, e]));
-  if (r.hasErrors && [...bad.keys()].some(k => !k)) throw r.errors[0];
-  let first = null;
-  for (const x of items) {
-    const e = bad.get(name(x)), key = x.key || x.id;
-    if (e && !(x.gone && /NOT_FOUND/.test(codeOf(e)))) { first ||= e; continue; }
-    if (map.get(key) !== x) continue; // changed again while this was being sent
-    if (x.gone) { map.delete(key); await drop(store, key); } else { const { dirty, ...clean } = x; map.set(key, clean); await put(store, clean); }
-  }
-  if (first) throw first;
 }
 async function push() {
   // Photos go first, so no piece ever points at a photo that isn't there yet
-  for (const b of part([...photos.values()].filter(p => p.dirty), 5)) await commit(b, 'photos', photos, p => 'photo.' + p.id, 'Photo', p => ({ file: { value: new File([p.blob], p.id, { type: p.blob.type }) } }));
-  for (const b of part([...docs.values()].filter(d => d.dirty), 100)) await commit(b, 'docs', docs, d => d.key, 'Doc', d => ({ data: { value: JSON.stringify(d.data) } }));
+  for (const p of [...photos.values()].filter(p => p.dirty)) {
+    if (p.gone) check(await box().remove([pathOf(p.id)])); else check(await box().upload(pathOf(p.id), p.blob, { contentType: p.blob.type, upsert: true, cacheControl: '31536000' }));
+    if (photos.get(p.id) !== p) continue; // changed again while this was being sent
+    if (p.gone) { photos.delete(p.id); await drop('photos', p.id); } else { const n = { id: p.id, blob: p.blob }; photos.set(p.id, n); await put('photos', n); }
+  }
+  for (const b of part([...docs.values()].filter(d => d.dirty), 100)) {
+    const back = new Map(check(await sb.from('items').upsert(b.map(d => ({ user_id: user, key: d.key, data: d.gone ? null : d.data, deleted: !!d.gone })), { onConflict: 'user_id,key' }).select('key,seq')).map(r => [r.key, r.seq]));
+    for (const d of b) {
+      if (docs.get(d.key) !== d || !back.has(d.key)) continue;
+      if (d.gone) { docs.delete(d.key); await drop('docs', d.key); } else { const n = { key: d.key, col: d.col, id: d.id, data: d.data, seq: back.get(d.key) }; docs.set(d.key, n); await put('docs', n); }
+    }
+  }
 }
 async function fill() {
-  const want = [...photos.values()].filter(p => p.want);
-  for (const b of part(want, 20)) {
-    const r = await box.fetchRecords(b.map(p => 'photo.' + p.id), { zoneID: { zoneName: ZONE } });
-    await Promise.all((r.records || []).map(async rec => {
-      const id = rec.recordName.slice(6), link = rec.fields?.file?.value?.downloadURL?.replace('${f}', 'photo'); if (!link || photos.get(id)?.blob) return;
-      try { const f = await fetch(link); if (!f.ok) throw 0; const p = { id, blob: await f.blob() }; photos.set(id, p); await put('photos', p); urls.set(id, URL.createObjectURL(p.blob)); }
-      catch { urls.set(id, link); } // still shown while online, and tried again at the next sync
+  const need = [...new Set([...docs.values()].filter(d => !d.gone).flatMap(d => pics(d.data)))].filter(id => !photos.has(id)); let failed = 0;
+  for (const b of part(need, 6)) {
+    await Promise.all(b.map(async id => {
+      const { data, error } = await box().download(pathOf(id)); if (error || !data) { failed++; return; }
+      const p = { id, blob: data }; photos.set(id, p); await put('photos', p); urls.set(id, URL.createObjectURL(data));
     }));
     fireAll();
   }
+  if (failed && failed === need.length && !navigator.onLine) throw new Error('offline');
 }
 
 async function signedIn(u) {
-  const id = u.userRecordName;
-  if (user === id) { box = CloudKit.getDefaultContainer().privateCloudDatabase; if (!$('sync-ask').hidden) $('sync-ask').hidden = true; return sync(); }
+  if (user === u.id) { email = u.email || ''; live = true; return sync(); }
   const go = async bring => {
     if (bring) {
-      const to = await openDb(id), t = to.transaction(['docs', 'photos'], 'readwrite');
-      for (const d of docs.values()) if (!d.gone) t.objectStore('docs').put({ ...d, dirty: 1 });
+      const to = await openDb(u.id), t = to.transaction(['docs', 'photos'], 'readwrite'), done = new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); });
+      for (const d of docs.values()) if (!d.gone) t.objectStore('docs').put({ key: d.key, col: d.col, id: d.id, data: d.data, dirty: 1 });
       for (const p of photos.values()) if (p.blob) t.objectStore('photos').put({ id: p.id, blob: p.blob, dirty: 1 });
-      await new Promise((ok, no) => { t.oncomplete = ok; t.onerror = () => no(t.error); }); to.close();
-      idb.close(); indexedDB.deleteDatabase('closet-local');
+      await done; to.close(); idb.close(); indexedDB.deleteDatabase('closet-local');
     }
-    setWho(id); location.reload();
+    setWho(u.id); location.reload();
   };
   if (user || !docs.size) return go(false);
-  $('account-text').textContent = 'You’re signed in. This device already has a closet that isn’t in iCloud. Add it to yours?'; $('sync-ask').hidden = false; if (!$('account-d').open) $('account-d').showModal();
+  $('login').hidden = true; $('account-text').textContent = 'You’re signed in. This device already has a closet that isn’t in your account. Add it?'; $('sync-ask').hidden = false; if (!$('account-d').open) $('account-d').showModal();
   $('sync-yes').onclick = () => go(true).catch(trouble); $('sync-no').onclick = () => go(false);
 }
-async function connectCloud() {
-  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.apple-cloudkit.com/ck/2/cloudkit.js'; s.onload = ok; s.onerror = () => no(new Error('Apple’s iCloud script didn’t load')); document.head.append(s); });
-  CloudKit.configure({ containers: [{ containerIdentifier: CFG.container, environment: CFG.environment || 'development',
-    apiTokenAuth: { apiToken: CFG.token, persist: true, signInButton: { id: 'apple-sign-in-button', theme: 'black' }, signOutButton: { id: 'apple-sign-out-button', theme: 'white-with-outline' } } }] });
-  const c = CloudKit.getDefaultContainer();
-  const listenIn = () => c.whenUserSignsIn().then(u => { listenOut(); return signedIn(u); }).catch(e => { trouble(e); listenIn(); });
-  const listenOut = () => c.whenUserSignsOut().then(async () => {
-    box = null; setWho(null); idb.close(); // nothing personal stays behind, unless changes haven't reached iCloud yet
-    if (user && !waiting()) indexedDB.deleteDatabase('closet-' + user);
-    location.reload();
-  });
-  const u = await c.setUpAuth();
-  if (u) { listenOut(); await signedIn(u); } else { status(user ? 'expired' : 'signedout'); listenIn(); }
+$('sign-out').onclick = async () => {
+  const b = $('sign-out'), n = waiting();
+  if (n && b.textContent === 'Sign out') { b.textContent = 'Sign out anyway'; $('account-text').textContent = `${changes(n)} not synced yet. If you sign out, they stay on this device and sync the next time you sign in here.`; return; }
+  leaving = true; live = false; await sb?.auth.signOut({ scope: 'local' }).catch(() => { });
+  setWho(null); idb.close(); if (!n) indexedDB.deleteDatabase('closet-' + user); // nothing personal stays behind on a shared computer
+  location.reload();
+};
+async function connect() {
+  const link = new URLSearchParams(location.hash.slice(1)); // set when someone arrives from a reset or confirmation email
+  sb = supabase.createClient(CFG.url.trim().replace(/\/+$/, ''), CFG.key.trim());
+  // Supabase asks that its own calls not be made inside this callback, hence the setTimeout
+  sb.auth.onAuthStateChange((event, session) => setTimeout(() => {
+    if (event === 'SIGNED_OUT' && !leaving) { live = false; status(user ? 'expired' : 'signedout'); }
+    else if (event === 'TOKEN_REFRESHED' && session && user === session.user.id && state !== 'recovery' && !live) signedIn(session.user);
+  }));
+  const { data: { session }, error } = await sb.auth.getSession();
+  const newPassword = () => { live = false; status('recovery'); if (!$('account-d').open) $('account-d').showModal(); };
+  if (link.get('type') === 'recovery' && session) return newPassword();
+  if (session) return signedIn(session.user);
+  if (!navigator.onLine && user) return status('offline');
+  if (error?.name === 'AuthRetryableFetchError' && user) return trouble(error);
+  status(user ? 'expired' : 'signedout');
+  if (link.get('error')) { history.replaceState(null, '', location.pathname); $('account-d').showModal(); say('That email link has expired or was already used. Ask for a new one.'); }
 }
-$('account').onclick = () => { status(); $('account-d').showModal(); };
-$('sync-now').onclick = sync;
+$('account').onclick = () => { if ($('sync-ask').hidden) status(); $('sign-out').textContent = 'Sign out'; $('account-d').showModal(); };
+$('sync-now').onclick = () => live ? sync() : connect().catch(trouble);
 status();
-ready.then(async () => {
+ready.then(() => {
   if (!cloudOn) return;
-  const go = () => connectCloud().catch(trouble);
-  if (navigator.onLine) go(); else { status('offline'); addEventListener('online', go, { once: true }); }
-  addEventListener('online', () => box && sync()); addEventListener('offline', () => user && status('offline'));
+  connect().catch(trouble);
+  addEventListener('online', () => live ? sync() : user && connect().catch(trouble)); addEventListener('offline', () => user && status('offline'));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(); });
   setInterval(() => { if (!document.hidden && navigator.onLine) soon(); }, 60000);
 }).catch(() => { $('count').textContent = 'This browser is blocking storage, so the closet can’t open. Turn off private browsing and reload.'; });

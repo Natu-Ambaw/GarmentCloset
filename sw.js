@@ -1,6 +1,6 @@
 /* Keeps a copy of the app on the device so it opens offline. Your closet itself is not stored here. */
-const CACHE = 'closet-app-1';
-const FILES = ['./', 'index.html', 'app.js', 'storage.js', 'config.js', 'cutout.js', 'instagram.js', 'backup.js', 'cutout-model.json', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'closet-app-2';
+const FILES = ['./', 'index.html', 'app.js', 'storage.js', 'config.js', 'supabase.js', 'cutout.js', 'instagram.js', 'backup.js', 'cutout-model.json', 'manifest.webmanifest', 'icons/icon-192.png'];
 const LIBS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => clients.claim())));

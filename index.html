@@ -19,7 +19,8 @@ button:hover{background:var(--tile)}button:disabled{opacity:.45;cursor:default}
 button.main{background:var(--ink);border-color:var(--ink);color:#fff}button.main:hover{background:#3a3a3a}
 button.bare{border-color:transparent;background:none;color:var(--mid)}button.bare:hover{color:var(--ink);background:var(--tile)}
 :focus-visible{outline:2px solid #7c7c7c;outline-offset:2px}
-input[type=text],input[type=search],select{width:100%;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+@media(max-width:520px){header{flex-wrap:wrap;row-gap:4px}#account{order:3;flex:1 0 100%;text-align:left;padding:0;font-size:14px;text-decoration:underline;text-underline-offset:3px}}
+.lf{display:grid;gap:5px;font-size:14px;font-weight:500}.lf small{font-weight:400}input[type=email],input[type=password],input[type=text],input[type=search],select{width:100%;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
 h2{font-size:20px;font-weight:600;line-height:1.2;margin:0}p{margin:0}
 small,.note{font-size:14px;color:var(--mid)}
 img{max-width:100%}
@@ -231,8 +232,10 @@ video{width:100%;border-radius:8px;background:#222;display:block}
 </dialog>
 <dialog id="account-d" class="short" aria-labelledby="account-h">
   <div class="dh"><h2 id="account-h">Where your closet is saved</h2><button class="bare" data-close>Close</button></div>
-  <div class="db" style="gap:14px"><p id="account-text" role="status"></p><div class="bar" id="sync-ask" style="margin:0" hidden><button class="main" id="sync-yes">Add it to iCloud</button><button id="sync-no">Keep it separate</button></div>
-  <div class="bar" style="margin:0"><button id="sync-now" hidden>Sync now</button></div><div id="apple-sign-in-button"></div><div id="apple-sign-out-button"></div></div>
+  <div class="db" style="gap:14px"><p id="account-text" role="status"></p><div class="bar" id="sync-ask" style="margin:0" hidden><button class="main" id="sync-yes">Add it to my account</button><button id="sync-no">Keep it separate</button></div>
+  <form id="login" novalidate hidden style="display:grid;gap:12px"><label class="lf">Email<input type="email" id="login-mail" autocomplete="username" inputmode="email" autocapitalize="off"></label><label class="lf">Password<input type="password" id="login-pass"><small id="pass-hint">At least 8 characters</small></label>
+  <p id="login-msg" role="alert" class="note" hidden></p><button class="main" id="login-go"></button><div class="bar" style="margin:0"><button type="button" class="bare" id="login-swap"></button><button type="button" class="bare" id="login-reset">Forgot password</button></div></form>
+  <div class="bar" style="margin:0"><button id="sync-now" hidden>Sync now</button><button class="bare" id="sign-out" hidden>Sign out</button></div></div>
 </dialog>
 <div id="toast" popover="manual" role="status"></div>
 
@@ -240,6 +243,7 @@ video{width:100%;border-radius:8px;background:#222;display:block}
 <script src="instagram.js"></script>
 <script src="backup.js"></script>
 <script src="config.js"></script>
+<script src="supabase.js"></script>
 <script src="storage.js"></script>
 <script src="app.js"></script>
 </body></html>
