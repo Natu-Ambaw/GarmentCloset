@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>My closet</title>
+<meta name="description" content="A personal closet: photograph clothes, tag them, search them and build outfits.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#ffffff">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#1d1d1d;--mid:#6a6a6a;--line:#dedede;--tile:#f3f3f3;--press:#e8e8e8}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;white-space:nowrap}
+button:hover{background:var(--tile)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--ink);border-color:var(--ink);color:#fff}button.main:hover{background:#3a3a3a}
+button.bare{border-color:transparent;background:none;color:var(--mid)}button.bare:hover{color:var(--ink);background:var(--tile)}
+:focus-visible{outline:2px solid #7c7c7c;outline-offset:2px}
+input[type=text],input[type=search],select{width:100%;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+h2{font-size:20px;font-weight:600;line-height:1.2;margin:0}p{margin:0}
+small,.note{font-size:14px;color:var(--mid)}
+img{max-width:100%}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,3vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style></head>
+<body>
+<style>
+header{display:flex;align-items:center;gap:20px;padding-block:20px 16px}
+header nav{display:flex;gap:20px;flex:1}
+header nav button{border:0;padding:0;background:none;font-size:clamp(26px,5vw,34px);font-weight:600;letter-spacing:-.02em;color:#8c8c8c}
+header nav button[aria-selected=true]{color:var(--ink)}
+</style>
+<header class="wrap">
+  <nav role="tablist"><button role="tab" id="tab-closet" aria-selected="true" aria-controls="closet">Closet</button><button role="tab" id="tab-outfits" aria-selected="false" aria-controls="outfits">Outfits</button></nav>
+  <button class="bare" id="account"></button>
+  <button class="main" id="add">Add piece</button>
+</header>
+
+<style>
+.filters:empty,#count:empty{display:none}
+.filters{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 14px}
+.filters select{width:auto;max-width:170px;flex:none;color:var(--mid)}.filters select.on{color:var(--ink);border-color:var(--ink)}
+.grid{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(190px,44%),1fr));gap:24px 14px;padding-block:8px 72px}
+.card{display:block;height:auto;padding:0;border:0;background:none;text-align:left;white-space:normal}
+.card:hover{background:none}.card:hover .tile{background:var(--press)}
+.tile{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;aspect-ratio:4/5;background:var(--tile);border-radius:6px;padding:9%;margin-bottom:8px;overflow:hidden}
+.tile img{width:100%;height:100%;object-fit:contain}
+.card b{display:block;font-weight:500;line-height:1.3;overflow-wrap:anywhere}.card small{display:block}
+.empty{display:grid;place-items:center;text-align:center;gap:14px;padding:56px 20px;margin-block:8px 64px;background:var(--tile);border-radius:8px}
+.empty svg{width:120px;height:auto}.empty p{max-width:42ch;color:var(--mid)}
+</style>
+<main class="wrap" id="closet" role="tabpanel" aria-labelledby="tab-closet">
+  <input type="search" id="q" placeholder="Search by type, color, brand, material, person or place" aria-label="Search your closet">
+  <div class="filters" id="filters"></div>
+  <p class="note" id="count" aria-live="polite">Loading your closet…</p>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden>
+    <svg viewBox="0 0 120 70" fill="none" stroke="#a5a5a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M52 14a8 8 0 1 1 11 7.4c-2 .8-3 2.2-3 4.6v4L12 56c-4 2.200-2.500 8 2 8h92c4.500 0 6-5.800 2-8L60 30"/></svg>
+    <h2 id="empty-h"></h2><p id="empty-p"></p><button class="main" id="empty-add">Add your first piece</button>
+  </div>
+  <div class="bar" style="margin:0 0 40px"><button class="bare" id="backup" hidden>Back up closet</button><button class="bare" id="restore" hidden>Restore a backup</button><input type="file" id="restore-file" accept=".zip,application/zip" hidden></div>
+</main>
+
+<style>
+.build{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start;padding-bottom:40px}
+.stage{background:var(--tile);border-radius:8px;padding:14px 0;min-height:380px;display:grid;align-content:center}
+.stage>p{text-align:center;color:var(--mid);padding:24px;max-width:40ch;justify-self:center}
+.slot{position:relative}
+.reel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.reel::-webkit-scrollbar{display:none}
+.reel>div{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;height:var(--h)}
+.reel img{height:100%;max-width:66%;object-fit:contain;padding:4px 0;user-select:none;-webkit-user-drag:none}
+.slot .arrow{position:absolute;top:50%;translate:0 -50%;width:44px;padding:0;background:#fff;border-radius:50%;font-size:20px;line-height:1}
+.slot .prev{left:10px}.slot .next{right:10px}
+.slot .meta{display:flex;justify-content:center;align-items:center;gap:4px;font-size:14px;color:var(--mid)}
+.slot .meta button{font-size:14px;padding:0 10px}
+.bar{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.bar input{flex:1 1 130px;width:auto}
+.where{margin-top:10px}
+.pick{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:12px;max-height:620px;overflow-y:auto;padding:3px}
+.pick button{height:auto;padding:0 0 6px;border:2px solid transparent;background:none;font-size:14px;white-space:normal;line-height:1.25}
+.pick .tile{margin-bottom:5px;aspect-ratio:1}.pick button[aria-pressed=true]{border-color:var(--ink);background:none}
+.fits{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(190px,44%),1fr));gap:24px 14px;padding-block:16px 72px}
+.fits .tile{aspect-ratio:3/5;padding:7%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px}
+.fits .tile img{flex:0 1 auto;height:auto;min-height:0;max-height:46%;width:80%}
+.fits .row{display:flex;gap:4px;margin-left:-10px}.fits .row button{padding:0 10px;font-size:14px}
+@media(max-width:640px){.bar button{padding:0 12px}.build{grid-template-columns:minmax(0,1fr);gap:18px}.build .side{order:-1}
+.pick{display:flex;overflow:auto hidden;max-height:none}.pick button{flex:0 0 96px}}
+</style>
+<main class="wrap" id="outfits" role="tabpanel" aria-labelledby="tab-outfits" hidden>
+  <nav class="sub" role="tablist" aria-label="Outfits"><button role="tab" id="sub-outfits" aria-controls="v-outfits">Build</button><button role="tab" id="sub-saved" aria-controls="v-saved">Saved</button><button role="tab" id="sub-instagram" aria-controls="v-instagram">Instagram</button></nav>
+  <div class="build" id="v-outfits" role="tabpanel" aria-labelledby="sub-outfits">
+    <section aria-label="Outfit">
+      <div class="stage" id="stage"></div>
+      <p class="note where" id="where"></p>
+      <div class="bar"><input type="text" id="fit-name" placeholder="Outfit name" aria-label="Outfit name" maxlength="60"><button class="main" id="fit-save">Save outfit</button><button class="bare" id="fit-new">Clear</button></div>
+    </section>
+    <section class="side" aria-label="Your pieces">
+      <input type="search" id="pq" placeholder="Find a piece to add" aria-label="Find a piece to add">
+      <div class="pick" id="pick"></div>
+    </section>
+  </div>
+  <style>
+  .sub{display:flex;gap:4px;padding:4px;background:var(--tile);border-radius:10px;width:max-content;max-width:100%;margin-bottom:18px}
+  .sub button{border:0;background:none;color:var(--mid)}.sub button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px #0002}
+  .row1{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.row1 .gap{flex:1}.row1 select{width:auto}
+  .folders{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.folders button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+  .month{font-size:17px;font-weight:600;margin:22px 0 0}.month+.fits{padding-block:10px 14px}
+  .shot .tile,.fits .tile.shot{aspect-ratio:4/5;padding:0}.fits .tile.shot img{width:100%;height:100%;max-height:none;object-fit:cover}
+  .picked .tile{outline:3px solid var(--ink);outline-offset:2px}
+  #selbar{position:sticky;bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 10px 10px 16px;margin-bottom:12px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px #0002}#selbar span{flex:1}@media(max-width:480px){#selbar span{flex:1 0 100%}#selbar button{flex:1;padding:0 8px}}
+  </style>
+  <section id="v-saved" role="tabpanel" aria-labelledby="sub-saved" hidden>
+    <div class="folders" id="folders"></div>
+    <div class="row1"><p class="note" id="fits-note"></p><span class="gap"></span><button class="bare" id="f-rename">Rename folder</button><button class="bare" id="f-del">Delete folder</button><button id="sel-saved">Select</button></div>
+    <div class="fits" id="fits"></div>
+  </section>
+  <section id="v-instagram" role="tabpanel" aria-labelledby="sub-instagram" hidden>
+    <div class="row1" id="ig-bar"><p class="note" id="ig-note"></p><span class="gap"></span><select id="ig-year" aria-label="Year"></select><select id="ig-link" aria-label="Linked pieces"><option value="">All outfits</option><option value="1">Not linked yet</option></select><select id="ig-sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option></select><button id="sel-ig">Select</button><button id="ig-more">Import more</button></div>
+    <div id="ig-list"></div>
+    <div class="empty" id="ig-empty" hidden><h2>Bring in your past outfits</h2><p>Load your Instagram export and your outfit photos are saved here by the date you posted them, with the slide each one was on.</p><button class="main" id="ig-start">Import from Instagram</button></div>
+  </section>
+  <div id="selbar" hidden><span id="sel-n" aria-live="polite"></span><button id="sel-move">Folders</button><button class="bare" id="sel-del">Delete</button><button class="bare" id="sel-done">Done</button></div>
+</main>
+
+<style>
+dialog{border:0;padding:0;color:inherit;background:var(--bg);width:min(1000px,100%);max-width:none;max-height:none;height:min(860px,100%);margin:auto;border-radius:12px;overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+dialog.short{height:fit-content;max-height:calc(100% - 24px);width:min(560px,calc(100% - 32px))}
+dialog::backdrop{background:#0006}
+.dh{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 12px 20px;border-bottom:1px solid var(--line)}
+.db{flex:1;overflow-y:auto;padding:20px;display:grid;gap:28px}
+#piece .db{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+.df{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--line)}.df .gap{flex:1}
+.view{position:relative;background:var(--tile);border-radius:8px;display:grid;place-items:center;min-height:240px;overflow:hidden}
+.view canvas,.view>img{display:block;max-width:100%;max-height:min(480px,56vh);width:auto;height:auto}
+.view>img{padding:20px}
+.busy{position:absolute;inset:auto 0 0 0;padding:10px 14px;background:#fffffff0;font-size:14px;text-align:center}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.tools button{padding:0 12px;font-size:15px}
+.tools button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.reach{display:flex;gap:12px;align-items:center;font-size:14px;margin-top:8px}.reach input{flex:1;accent-color:var(--ink);height:32px}
+#tool-note{margin-top:8px;min-height:21px}
+.field{margin-bottom:16px}.field>label{display:block;font-size:14px;font-weight:500;margin-bottom:5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--line);border-radius:8px}
+.chips:focus-within{border-color:#8c8c8c}
+.chips input{flex:1 1 110px;width:auto;height:34px;border:0;padding:0 7px;outline:none}
+.chip,.sug button{min-height:34px;padding:0 11px;border-radius:17px;font-size:15px;display:inline-flex;align-items:center;gap:7px;border:0;background:var(--tile)}
+.chip:hover,.sug button:hover{background:var(--press)}
+.dot{width:13px;height:13px;border-radius:50%;box-shadow:inset 0 0 0 1px #0003;flex:none}
+.sug{display:none;flex-wrap:wrap;gap:6px;padding-top:8px;max-height:134px;overflow-y:auto}
+.field:focus-within .sug{display:flex}
+.hint{font-size:14px;color:var(--mid);margin-top:5px}.hint a{color:inherit}
+#suggest{padding:10px 12px;background:var(--tile);border-radius:8px;margin-bottom:16px;font-size:14px}
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ways button{min-height:92px;white-space:normal}
+video{width:100%;border-radius:8px;background:#222;display:block}
+#toast{position:fixed;inset:auto auto 84px 50%;translate:-50% 0;margin:0;border:0;background:var(--ink);color:#fff;padding:11px 18px;border-radius:8px;font-size:15px;max-width:calc(100% - 32px);width:max-content}
+@media(max-width:720px){dialog:not(.short){border-radius:0;width:100%;height:100%}#piece .db{grid-template-columns:minmax(0,1fr);padding:16px}.df{padding:12px 16px;gap:4px}.df button{padding:0 12px}}
+</style>
+<dialog id="source" class="short" aria-labelledby="source-h">
+  <div class="dh"><h2 id="source-h">Add a piece</h2><button class="bare" data-close>Close</button></div>
+  <div class="db">
+    <div class="ways" id="ways"><button id="shoot">Take a photo</button><button id="choose">Choose photos</button></div>
+    <div id="live" hidden><video id="video" playsinline muted></video><div class="bar"><button class="main" id="snap">Take photo</button><button class="bare" id="stop">Back</button></div></div>
+    <p class="note" id="source-note">One garment per photo works best, laid flat or hung on a plain background. If you choose several photos, you'll check them one at a time.</p>
+    <input type="file" id="file" accept="image/*" multiple hidden><input type="file" id="cam" accept="image/*" capture="environment" hidden>
+  </div>
+</dialog>
+
+<dialog id="piece" aria-labelledby="piece-h">
+  <div class="dh"><h2 id="piece-h"></h2><button class="bare" id="piece-close">Close</button></div>
+  <div class="db">
+    <section>
+      <div class="view"><canvas id="cv" hidden></canvas><img id="still" alt="" hidden><div class="busy" id="busy" role="status" hidden></div></div>
+      <div id="editor">
+        <div class="tools" id="tools"></div>
+        <label class="reach" id="reach" hidden><span id="reach-l"></span><input type="range" id="size" min="4" max="100" value="36"></label>
+        <p class="note" id="tool-note"></p>
+      </div>
+      <div class="tools" id="recut-row"><button id="recut">Edit cutout</button></div>
+      <div id="wears" hidden><p class="note" id="wears-t"></p><div class="minis" id="wears-l"></div></div>
+    </section>
+    <section><p id="suggest" hidden></p><div id="fields"></div></section>
+  </div>
+  <div class="df"><button class="bare" id="del">Delete</button><button class="bare" id="to-fit">Use in outfit</button><span class="gap"></span><button id="skip">Cancel</button><button class="main" id="save"></button></div>
+</dialog>
+<style>
+#ig ol{margin:0;padding-left:22px;display:grid;gap:6px}#ig .db{align-content:start;gap:16px}
+#ig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px;align-items:start}
+#ig-grid button{height:auto;padding:0 0 6px;border:2px solid transparent;background:none;font-size:13px;line-height:1.3;white-space:normal}
+#ig-grid .tile{aspect-ratio:1;padding:0;margin-bottom:5px}#ig-grid button[aria-pressed=false]{color:var(--mid)}#ig-grid button[aria-pressed=false] img{opacity:.45}#ig-grid button[aria-pressed=true]{border-color:var(--ink)}
+.minis{display:flex;flex-wrap:wrap;gap:8px}.minis:empty{display:none}.minis button{width:64px;height:76px;padding:4px;border:0;background:var(--tile)}.minis img{width:100%;height:100%;object-fit:contain}
+#wears{border-top:1px solid var(--line);padding-top:14px;margin-top:18px}#wears .minis{margin-top:10px}
+#link .db{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start}#ln-img{border-radius:8px;display:block;width:100%;max-height:60vh;object-fit:contain}#link .pick{max-height:none}
+@media(max-width:640px){#link .db{grid-template-columns:minmax(0,1fr);gap:14px}#ln-img{max-height:34vh}#link .pick{display:grid;overflow:visible}}
+#fold-list button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}#fold-list:empty{display:none}
+#fold-list{display:flex;flex-wrap:wrap;gap:8px}#fold .db{gap:14px;align-content:start}
+#shot .db{gap:14px;align-content:start}#shot-img{display:block;margin:auto;max-height:62vh;border-radius:8px}#shot-cap{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:480px){.df .main{flex-grow:1}}
+</style>
+<dialog id="ig" aria-labelledby="ig-h">
+  <div class="dh"><h2 id="ig-h">Import from Instagram</h2><button class="bare" data-close>Close</button></div>
+  <div class="db">
+    <div id="ig-how">
+      <p>Instagram doesn’t let apps connect to personal accounts, so this uses the copy of your posts that Instagram gives you.</p><br>
+      <ol><li>On instagram.com or in the app, open Settings, then Accounts Center (it may be called Meta Account).</li><li>Go to Your information and permissions, then Export your information, then Create export.</li><li>Pick your Instagram profile and Export to device.</li><li>Customize it: keep only your posts, set the date range to All time, and set the format to <b>JSON</b>.</li><li>Start the export. Instagram tells you when it’s ready to download.</li><li>Choose the downloaded file here. If it came in several parts, choose them all together.</li></ol>
+      <div class="bar"><button class="main" id="ig-zip">Choose the .zip file</button><button id="ig-dir">Choose an unzipped folder</button></div>
+      <p class="hint">Safari on a Mac often unzips downloads by itself. If so, choose the folder. The export is read on your device, and only the photos you keep are saved.</p>
+    </div>
+    <p id="ig-msg" role="status" class="note" hidden></p>
+    <div id="ig-choose" hidden><div class="row1"><button id="ig-find">Find my outfits</button><button class="bare" id="ig-all">Select all</button><button class="bare" id="ig-none">Select none</button></div><p class="note" id="ig-tip"></p></div>
+    <div id="ig-grid"></div>
+    <input type="file" id="ig-file" accept=".zip,application/zip" multiple hidden><input type="file" id="ig-folder" webkitdirectory multiple hidden>
+  </div>
+  <div class="df" id="ig-foot" hidden><span class="gap"></span><button class="main" id="ig-save"></button></div>
+</dialog>
+<dialog id="fold" class="short" aria-labelledby="fold-h">
+  <div class="dh"><h2 id="fold-h"></h2><button class="bare" data-close>Close</button></div>
+  <div class="db"><div id="fold-list"></div><form id="fold-form" class="bar" style="margin:0"><input type="text" id="fold-name" maxlength="40" placeholder="New folder name" aria-label="Folder name" autocomplete="off"><button id="fold-ok"></button></form></div>
+  <div class="df" id="fold-foot"><span class="gap"></span><button class="main" id="fold-done">Done</button></div>
+</dialog>
+<dialog id="shot" class="short" aria-labelledby="shot-h">
+  <div class="dh"><h2 id="shot-h"></h2><button class="bare" data-close>Close</button></div>
+  <div class="db"><img id="shot-img" alt=""><p class="note" id="shot-meta"></p><p id="shot-cap"></p><div class="minis" id="shot-p"></div><button id="shot-link"></button></div>
+  <div class="df"><button class="bare" id="shot-del">Delete</button><button id="shot-move">Folders</button><span class="gap"></span><button id="shot-prev" aria-label="Previous outfit">‹</button><button id="shot-next" aria-label="Next outfit">›</button></div>
+</dialog>
+<dialog id="link" aria-labelledby="link-h">
+  <div class="dh"><h2 id="link-h">Link pieces</h2><button class="bare" data-close>Close</button></div>
+  <div class="db"><img id="ln-img" alt="The outfit you’re linking"><div><div class="row1"><button id="ln-find">Suggest matches</button></div><p class="note" id="ln-msg" role="status" style="margin-bottom:10px"></p><input type="search" id="ln-q" placeholder="Find a piece" aria-label="Find a piece"><div class="pick" id="ln-pick"></div></div></div>
+  <div class="df"><span class="gap"></span><button class="main" id="ln-save">Save</button></div>
+</dialog>
+<dialog id="account-d" class="short" aria-labelledby="account-h">
+  <div class="dh"><h2 id="account-h">Where your closet is saved</h2><button class="bare" data-close>Close</button></div>
+  <div class="db" style="gap:14px"><p id="account-text" role="status"></p><div class="bar" id="sync-ask" style="margin:0" hidden><button class="main" id="sync-yes">Add it to iCloud</button><button id="sync-no">Keep it separate</button></div>
+  <div class="bar" style="margin:0"><button id="sync-now" hidden>Sync now</button></div><div id="apple-sign-in-button"></div><div id="apple-sign-out-button"></div></div>
+</dialog>
+<div id="toast" popover="manual" role="status"></div>
+
+<script src="cutout.js"></script>
+<script src="instagram.js"></script>
+<script src="backup.js"></script>
+<script src="config.js"></script>
+<script src="storage.js"></script>
+<script src="app.js"></script>
+</body></html>
